@@ -12,41 +12,70 @@ exports.registerUser = async (req, res) => {
       email,
       phone,
       videoUrl,
-      accountType,     // 👈 NEW (agent / vendor)
-      paymentDone      // 👈 from dummy checkbox
+      accountType,
+      paymentDone
     } = req.body;
 
-    // required fields check
     if (!firstName || !lastName || !email || !phone || !accountType) {
       return res.status(400).json({
         message: "All required fields must be filled"
       });
     }
 
-    // validate accountType manually (extra safety)
     if (!["agent", "vendor"].includes(accountType)) {
       return res.status(400).json({
         message: "Invalid account type"
       });
     }
 
-    // check existing user
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
+    // normalize email
+    const cleanEmail = email.trim().toLowerCase();
+
+    // 1️⃣ check active user
+    const activeUser = await User.findOne({
+      email: cleanEmail,
+      isDeleted: false
+    });
+
+    if (activeUser) {
       return res.status(409).json({
         message: "User already exists"
       });
     }
 
-    // create user
+    // 2️⃣ check deleted user
+    const deletedUser = await User.findOne({
+      email: cleanEmail,
+      isDeleted: true
+    });
+
+    // ♻️ RESTORE deleted user
+    if (deletedUser) {
+      deletedUser.firstName = firstName;
+      deletedUser.lastName = lastName;
+      deletedUser.phone = phone;
+      deletedUser.videoUrl = videoUrl;
+      deletedUser.accountType = accountType;
+      deletedUser.paymentDone = paymentDone === true;
+      deletedUser.isDeleted = false;
+
+      await deletedUser.save();
+
+      return res.status(200).json({
+        message: "User restored successfully",
+        user: deletedUser
+      });
+    }
+
+    // 3️⃣ create brand new user
     const user = await User.create({
       firstName,
       lastName,
-      email,
+      email: cleanEmail,
       phone,
       videoUrl,
       accountType,
-      paymentDone: paymentDone === true // force boolean
+      paymentDone: paymentDone === true
     });
 
     res.status(201).json({
@@ -55,6 +84,13 @@ exports.registerUser = async (req, res) => {
     });
 
   } catch (error) {
+    // handle duplicate index error just in case
+    if (error.code === 11000) {
+      return res.status(409).json({
+        message: "User already exists"
+      });
+    }
+
     res.status(500).json({
       message: error.message
     });
