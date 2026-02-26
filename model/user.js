@@ -30,11 +30,13 @@ const userSchema = new mongoose.Schema(
       enum: ["agent", "vendor"],
       required: true
     },
-    paymentDone: {
+    isDeleted: {
       type: Boolean,
       default: false
     },
-    isDeleted: {
+    razorpayPaymentId: String,
+    razorpayOrderId: String,
+    paymentDone: {
       type: Boolean,
       default: false
     }
