@@ -7,6 +7,7 @@ const router=express.Router()
 
 router.post('/users/register',usercontroller.registerUser)
 router.post("/users/payment/create-order", paymentcontroller.createOrder);
+router.post("/users/payment/verify", paymentcontroller.verifyPayment);
 router.get('/admin/users',verifyAdmin,usercontroller.getAllregister)
 router.get("/admin/users/:id", verifyAdmin, usercontroller.getOnereg);
 router.delete("/admin/users/:id", verifyAdmin, usercontroller.deleteUser);

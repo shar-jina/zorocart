@@ -3,6 +3,8 @@ const User = require("../model/user");
 const Admin = require("../model/admin");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
+const Payment = require("../model/payment");
+
 
 
 
@@ -24,6 +26,9 @@ const uploadVideoToCloudinary = async (file) => {
 // Verify Razorpay payment signature
 
 
+// usercontroller.js
+
+
 exports.registerUser = async (req, res) => {
   try {
     const {
@@ -32,61 +37,45 @@ exports.registerUser = async (req, res) => {
       email,
       phone,
       accountType,
-      videoFile, // optional: sent from frontend
-      razorpayPaymentId,
-      razorpayOrderId,
-      razorpaySignature,
+      videoFile,
+      razorpayOrderId
     } = req.body;
 
     // ✅ Required fields
-    if (!firstName || !lastName || !email || !phone || !accountType) {
-      return res.status(400).json({ message: "All required fields must be filled" });
+    if (!firstName || !lastName || !email || !phone || !accountType || !razorpayOrderId) {
+      return res.status(400).json({ message: "Missing required fields" });
     }
 
     if (!["agent", "vendor"].includes(accountType)) {
       return res.status(400).json({ message: "Invalid account type" });
     }
 
-    // ✅ Verify payment
-    if (!verifyPayment({ razorpay_order_id: razorpayOrderId, razorpay_payment_id: razorpayPaymentId, razorpay_signature: razorpaySignature })) {
-      return res.status(400).json({ message: "Payment verification failed" });
+    // ✅ Check verified payment in DB
+    const payment = await Payment.findOne({
+      razorpayOrderId,
+      paymentDone: true
+    });
+
+    if (!payment) {
+      return res.status(400).json({ message: "Payment not verified" });
     }
 
-    // ✅ Upload video if provided
+    const cleanEmail = email.trim().toLowerCase();
+
+    // ✅ Prevent duplicate users
+    const existingUser = await User.findOne({ email: cleanEmail, isDeleted: false });
+    if (existingUser) {
+      return res.status(409).json({ message: "User already exists" });
+    }
+
+    // ✅ Upload video (optional)
     let videoUrl = "";
     if (videoFile) {
       const uploadResult = await uploadVideoToCloudinary(videoFile);
       videoUrl = uploadResult.secure_url;
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-
-    // 1️⃣ Check active user
-    const activeUser = await User.findOne({ email: cleanEmail, isDeleted: false });
-    if (activeUser) {
-      return res.status(409).json({ message: "User already exists" });
-    }
-
-    // 2️⃣ Check deleted user (restore)
-    const deletedUser = await User.findOne({ email: cleanEmail, isDeleted: true });
-    if (deletedUser) {
-      deletedUser.firstName = firstName;
-      deletedUser.lastName = lastName;
-      deletedUser.phone = phone;
-      deletedUser.videoUrl = videoUrl;
-      deletedUser.accountType = accountType;
-      deletedUser.paymentDone = true; // after successful payment
-      deletedUser.isDeleted = false;
-      deletedUser.razorpayPaymentId = razorpayPaymentId;
-      deletedUser.razorpayOrderId = razorpayOrderId;
-      deletedUser.razorpaySignature = razorpaySignature;
-
-      await deletedUser.save();
-
-      return res.status(200).json({ message: "User restored successfully", user: deletedUser });
-    }
-
-    // 3️⃣ Create new user
+    // ✅ Create user
     const user = await User.create({
       firstName,
       lastName,
@@ -95,23 +84,22 @@ exports.registerUser = async (req, res) => {
       accountType,
       videoUrl,
       paymentDone: true,
-      razorpayPaymentId,
-      razorpayOrderId,
-      razorpaySignature,
+      razorpayOrderId: payment.razorpayOrderId,
+      razorpayPaymentId: payment.razorpayPaymentId
     });
 
-    res.status(201).json({ message: "User registered successfully", user });
+    res.status(201).json({
+      message: "User registered successfully",
+      user
+    });
 
   } catch (error) {
-    // Duplicate key error handling
     if (error.code === 11000) {
       return res.status(409).json({ message: "User already exists" });
     }
-
     res.status(500).json({ message: error.message });
   }
 };
-
 
 
 exports.getAllregister = async (req, res) => {
