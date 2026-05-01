@@ -60,6 +60,14 @@ exports.registerUser = async (req, res) => {
       return res.status(400).json({ message: "Payment not verified" });
     }
 
+    // 🛑 VULNERABILITY FIX: Prevent Payment Replay Attacks
+    // Ensure this specific razorpayOrderId hasn't already been used by another user to register
+    const paymentAlreadyUsed = await User.findOne({ razorpayOrderId });
+    if (paymentAlreadyUsed) {
+      console.warn(`🚨 Payment Replay Attempt Blocked! Order ID: ${razorpayOrderId}`);
+      return res.status(409).json({ message: "This payment receipt has already been used to register an account." });
+    }
+
     const cleanEmail = email.trim().toLowerCase();
 
     // ✅ Prevent duplicate users
@@ -97,10 +105,101 @@ exports.registerUser = async (req, res) => {
     if (error.code === 11000) {
       return res.status(409).json({ message: "User already exists" });
     }
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal Server Error" });
   }
 };
 
+
+// exports.registerUser = async (req, res) => {
+//   try {
+//     const {
+//       firstName,
+//       lastName,
+//       email,
+//       phone,
+//       accountType,
+//       videoFile, // optional
+//       razorpayPaymentId,
+//       razorpayOrderId,
+//       razorpaySignature,
+//     } = req.body;
+
+//     // ✅ Required fields
+//     if (!firstName || !lastName || !email || !phone || !accountType) {
+//       return res.status(400).json({ message: "Missing required fields" });
+//     }
+
+//     if (!["agent", "vendor"].includes(accountType)) {
+//       return res.status(400).json({ message: "Invalid account type" });
+//     }
+
+//     // 🔹 Dev Mode: Skip real Razorpay verification
+//     let paymentVerified = true;
+
+//     // Uncomment this line when using real Razorpay verification
+//     // paymentVerified = verifyPayment({ razorpay_order_id: razorpayOrderId, razorpay_payment_id: razorpayPaymentId, razorpay_signature: razorpaySignature });
+
+//     if (!paymentVerified) {
+//       return res.status(400).json({ message: "Payment verification failed" });
+//     }
+
+//     // ✅ Upload video if provided
+//     let videoUrl = "";
+//     if (videoFile) {
+//       const uploadResult = await uploadVideoToCloudinary(videoFile);
+//       videoUrl = uploadResult.secure_url;
+//     }
+
+//     const cleanEmail = email.trim().toLowerCase();
+
+//     // 1️⃣ Check active user
+//     const activeUser = await User.findOne({ email: cleanEmail, isDeleted: false });
+//     if (activeUser) {
+//       return res.status(409).json({ message: "User already exists" });
+//     }
+
+//     // 2️⃣ Check deleted user (restore)
+//     const deletedUser = await User.findOne({ email: cleanEmail, isDeleted: true });
+//     if (deletedUser) {
+//       deletedUser.firstName = firstName;
+//       deletedUser.lastName = lastName;
+//       deletedUser.phone = phone;
+//       deletedUser.videoUrl = videoUrl;
+//       deletedUser.accountType = accountType;
+//       deletedUser.paymentDone = true; // Dev Mode: mark payment done
+//       deletedUser.isDeleted = false;
+//       deletedUser.razorpayPaymentId = razorpayPaymentId || "dev_payment";
+//       deletedUser.razorpayOrderId = razorpayOrderId || "dev_order";
+//       deletedUser.razorpaySignature = razorpaySignature || "dev_signature";
+
+//       await deletedUser.save();
+
+//       return res.status(200).json({ message: "User restored successfully", user: deletedUser });
+//     }
+
+//     // 3️⃣ Create new user
+//     const user = await User.create({
+//       firstName,
+//       lastName,
+//       email: cleanEmail,
+//       phone,
+//       accountType,
+//       videoUrl,
+//       paymentDone: true, // Dev Mode
+//       razorpayPaymentId: razorpayPaymentId || "dev_payment",
+//       razorpayOrderId: razorpayOrderId || "dev_order",
+//       razorpaySignature: razorpaySignature || "dev_signature",
+//     });
+
+//     res.status(201).json({ message: "User registered successfully (Dev Mode)", user });
+
+//   } catch (error) {
+//     if (error.code === 11000) {
+//       return res.status(409).json({ message: "User already exists" });
+//     }
+//     res.status(500).json({ message: "Internal Server Error" });
+//   }
+// };
 
 exports.getAllregister = async (req, res) => {
   try {
@@ -111,7 +210,7 @@ exports.getAllregister = async (req, res) => {
       users
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal Server Error" });
   }
 };
 
@@ -137,7 +236,7 @@ exports.deleteUser = async (req, res) => {
 
   } catch (error) {
     res.status(500).json({
-      message: error.message
+      message: "Internal Server Error"
     });
   }
 };
@@ -181,7 +280,7 @@ exports.updateUser = async (req, res) => {
 
   } catch (error) {
     res.status(500).json({
-      message: error.message
+      message: "Internal Server Error"
     });
   }
 };
@@ -217,40 +316,13 @@ exports.updatePaymentStatus = async (req, res) => {
 
   } catch (error) {
     res.status(500).json({
-      message: error.message
+      message: "Internal Server Error"
     });
   }
 };
 
 
-exports.adminregister = async (req, res) => {
-  try {
-    const { email, password } = req.body;
 
-    if (!email || !password) {
-      return res.status(400).json({ message: "Email and password required" });
-    }
-
-    const existingAdmin = await Admin.findOne({ email });
-    if (existingAdmin) {
-      return res.status(409).json({ message: "Admin already exists" });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    const admin = await Admin.create({
-      email,
-      password: hashedPassword
-    });
-
-    res.status(201).json({
-      message: "Admin created successfully",
-      admin
-    });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-};
 
 exports.getOnereg = async (req, res) => {
   try {
@@ -272,7 +344,7 @@ exports.getOnereg = async (req, res) => {
 
   } catch (error) {
     res.status(500).json({
-      message: error.message
+      message: "Internal Server Error"
     });
   }
 };
@@ -323,7 +395,7 @@ exports.adminLogin = async (req, res) => {
 
   } catch (error) {
     res.status(500).json({
-      message: error.message
+      message: "Internal Server Error"
     });
   }
 };

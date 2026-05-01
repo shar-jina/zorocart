@@ -34,8 +34,16 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
-    razorpayPaymentId: String,
-    razorpayOrderId: String,
+    razorpayPaymentId: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
+    razorpayOrderId: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
     paymentDone: {
       type: Boolean,
       default: false
